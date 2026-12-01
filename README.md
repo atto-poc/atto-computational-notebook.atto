@@ -45,3 +45,26 @@ Use typed operations, explicit state ownership, bounded queues and replaceable I
 
 Layout: `src/` domain/adapters, `tests/` fixtures, `formal/` models, `bench/` workloads, `docs/` evidence. See [spec](https://github.com/atto-lang/atto-spec) and [POC conformance](https://github.com/atto-poc/atto-poc-conformance).
 <!-- /atto-poc-roadmap-v1 -->
+
+<!-- atto-poc-implementation-v2 -->
+## Detailed implementation design (proposed)
+
+**Components:** Cell document, dependency graph, evaluation worker, output cache. Explicit ownership, typed interfaces and bounded queues.
+
+### Algorithm and implementation order
+Implement pure arithmetic cells and explicit references; invalidate dependents by revision, cancel stale evaluations, sandbox optional side effects and bound outputs.
+
+### Executable acceptance workload
+Edit one cell in DAG, compare outputs to clean run, test cycle and canceled evaluation.
+
+### Formal obligations
+Incremental equivalence, no stale result publication and explicit effect boundaries. Document bounds, assumptions and counterexamples.
+
+### Benchmark
+Reexecution fraction, cell latency and cache memory. Pin source/compiler SHAs, workload and executed runner; measure allocations and peak memory.
+
+### Delivery gates
+1. Deterministic Atto fixture and negative tests.
+2. Actual guest integration and bounded-resource/failure tests.
+3. Formal checks and applicable backend parity; report unsupported and NOT_EXECUTED explicitly. AOT and zero-guest-GC require measured evidence.
+<!-- /atto-poc-implementation-v2 -->
