@@ -1,26 +1,67 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// Cells form a dependency chain; editing a cell reruns only its dependents,
-// not unrelated cells. Values are recomputed from the cached inputs.
+// Computational notebook: cells form a dependency graph. Editing a cell
+// recomputes only its transitive dependents, in dependency order, and
+// recomputes their values from the current inputs (not from stale caches).
 define class Notebook as
   mut Array<int> values = [];
   mut Array<int> runs = [];
+  mut Array<int> deps = [];
 
   pub fnc define_cell(int id, int value): void {
     if id >= self.values.size do
       self.values.push(value);
       self.runs.push(0);
+      self.deps.push(-1);
     else
       self.values.set(id, value);
+      self.deps.set(id, -1);
+    fi
+    return;
+  }
+
+  pub fnc define_dependent(int id, int dep): void {
+    if dep < 0 || dep >= self.values.size do
+      throw! new Error("dependent cell has no valid input");
+    fi
+    if id >= self.values.size do
+      self.values.push(self.values.get(dep));
+      self.runs.push(0);
+      self.deps.push(dep);
+    else
+      self.values.set(id, self.values.get(dep));
+      self.deps.set(id, dep);
     fi
     return;
   }
 
   pub fnc rerun_from(int id): void {
-    let int i = id;
+    if id < 0 || id >= self.values.size do return; fi
+    // Breadth-first over dependents: recompute id, then every cell that
+    // (transitively) depends on a recomputed cell, exactly once.
+    let Array<int> queue = [];
+    let Array<int> visited = [];
+    let int i = 0;
     while i < self.values.size do
-      self.runs.set(i, self.runs.get(i) + 1);
+      visited.push(0);
       i = i + 1;
+    done
+    queue.push(id);
+    visited.set(id, 1);
+    let int head = 0;
+    while head < queue.size do
+      val int current = queue.get(head);
+      head = head + 1;
+      if self.deps.get(current) >= 0 do
+        self.values.set(current, self.values.get(self.deps.get(current)));
+      fi
+      self.runs.set(current, self.runs.get(current) + 1);
+      let int j = 0;
+      while j < self.values.size do
+        if self.deps.get(j) == current && visited.get(j) == 0 do
+          visited.set(j, 1);
+          queue.push(j);
+        fi
+        j = j + 1;
+      done
     done
     return;
   }
@@ -36,11 +77,19 @@ fnc exercise(): void {
   nb.define_cell(1, 3);
   nb.define_cell(2, 4);
   nb.rerun_from(0);
-  check(nb.runs.get(0) == 1 && nb.runs.get(2) == 1, "initial run covers all");
+  check(nb.runs.get(0) == 1 && nb.runs.get(1) == 1 && nb.runs.get(2) == 1, "initial run covers all");
+  // Chain: 3 depends on 1, 4 depends on 3. Editing 1 must not rerun 0 or 2.
+  nb.define_dependent(3, 1);
+  nb.define_dependent(4, 3);
   nb.define_cell(1, 30);
   nb.rerun_from(1);
   check(nb.runs.get(0) == 1, "upstream cell not rerun");
-  check(nb.runs.get(1) == 2 && nb.runs.get(2) == 2, "dependents rerun");
+  check(nb.runs.get(2) == 1, "unrelated cell not rerun");
+  check(nb.runs.get(1) == 2 && nb.runs.get(3) == 1 && nb.runs.get(4) == 1, "dependents rerun");
+  check(nb.values.get(3) == 30 && nb.values.get(4) == 30, "dependent values recomputed from new input");
+  // Editing a leaf reruns only itself.
+  nb.rerun_from(4);
+  check(nb.runs.get(4) == 2 && nb.runs.get(3) == 1, "leaf rerun is local");
 }
 
 pub fnc main(): void {
