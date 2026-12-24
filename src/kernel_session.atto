@@ -1,0 +1,81 @@
+// Atto PoC: computational notebook — kernel session and session log.
+//
+// Design fixture. PREVIEW syntax here: `define actor`, ActorMail, reply
+// channels, spawn/send, suspends. Status: pending compiler support.
+//
+// Two pieces:
+//
+//   KernelSession — an actor owning the kernel's mutable state (evaluation
+//   counter, restored cell ids). Callers mail it (cell id, reply channel)
+//   and await the reply; the mailbox serializes evaluation, so the notebook
+//   never races two runs of the same session.
+//
+//   SessionLog — offline-first persistence. Cells are appended as flat
+//   records (id, kind flag, revision, source) so a restart can restore the
+//   document and replay: every restored cell starts Stale, and the first run
+//   after restart recomputes exactly what the dependency graph says.
+
+define class SessionLog as
+  mut Array<string> records = new Array<string>();
+
+  // Flat record layout: one record per cell, four fields per cell:
+  //   [0] cell id, [1] kind flag ("code" | "md"), [2] revision (decimal),
+  //   [3] source. Flattened so the log needs no nesting or string escaping.
+  pub fnc append(string cell_id, CellKind kind, int revision, string source): void {
+    let string kind_flag = "code";
+    if kind eq CellKind.Markdown do
+      kind_flag = "md";
+    fi
+    self.records.add(cell_id);
+    self.records.add(kind_flag);
+    self.records.add(revision.to_decimal_string());
+    self.records.add(source);
+    return;
+  }
+
+  pub fnc record_count(): int {
+    return self.records.size;
+  }
+
+  pub fnc id_at(int cell_index): string {
+    return self.records.get(cell_index * 4);
+  }
+
+  pub fnc kind_at(int cell_index): CellKind {
+    if self.records.get(cell_index * 4 + 1) == "md" do
+      return CellKind.Markdown;
+    fi
+    return CellKind.Code;
+  }
+
+  pub fnc revision_at(int cell_index): int {
+    return self.records.get(cell_index * 4 + 2).parse_decimal();
+  }
+
+  pub fnc source_at(int cell_index): string {
+    return self.records.get(cell_index * 4 + 3);
+  }
+end
+
+// The session actor. One mailbox serializes all evaluation traffic; the
+// reply channel carries the session's evaluation count back to the caller.
+// No stdout here: the actor is pure state, printing belongs to the caller,
+// so the guest fixtures keep exact-output control.
+define actor KernelSession as
+  mut int evaluations = 0;
+  mut Array<string> restored = new Array<string>();
+
+  receive(ActorMail<(string, Channel<int>)> mail): void {
+    let (cell_id, reply_to) = mail.value;
+    self.evaluations = self.evaluations + 1;
+    reply_to.send(self.evaluations);
+    return;
+  }
+
+  // Restore path: record which cells came back from a SessionLog so a later
+  // audit can tie every evaluation to a restored revision.
+  receive(ActorMail<Array<string>> mail): void {
+    self.restored = mail.value;
+    return;
+  }
+end

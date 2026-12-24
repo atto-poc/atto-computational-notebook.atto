@@ -1,0 +1,131 @@
+// Atto PoC: computational notebook — evaluation pipeline.
+//
+// Design fixture. Verified-example dialect for the synchronous core; preview
+// syntax (suspends, task, await, Channel) for the async dispatch sketch the
+// subject needs. Status: pending compiler support.
+//
+// The "kernel" evaluates token lists against an environment of named cell
+// outputs. PoC scope: tokens are space-separated; a cell is a single name or
+// number, or `left op right` with op in {+, *}, applied left to right (no
+// precedence — the real grammar is a compiler concern, not this PoC's).
+// Tokenization itself belongs to the editor adapter; the kernel consumes
+// tokens, which keeps evaluation free of string machinery.
+
+fnc is_number_token(string token): bool {
+  // A token is a non-negative integer literal when it is non-empty and every
+  // character code is a digit (48..57).
+  if token.size == 0 do
+    return false;
+  fi
+  let int i = 0;
+  while i < token.size do
+    let int code = token.code_at(i);
+    if code < 48 || code > 57 do
+      return false;
+    fi
+    i = i + 1;
+  done
+  return true;
+}
+
+fnc parse_number(string token): int {
+  let int value = 0;
+  let int i = 0;
+  while i < token.size do
+    value = value * 10 + (token.code_at(i) - 48);
+    i = i + 1;
+  done
+  return value;
+}
+
+fnc lookup_ref(string name, Array<string> names, Array<int> values): Option<int> {
+  let int i = 0;
+  while i < names.size do
+    if names.get(i) == name do
+      return Some(values.get(i));
+    fi
+    i = i + 1;
+  done
+  return None;
+}
+
+fnc primary_value(Array<string> tokens, int pos, Array<string> names, Array<int> values): Result<int, string> {
+  if pos >= tokens.size do
+    return Err("unexpected end of expression");
+  fi
+  let string token = tokens.get(pos);
+  if is_number_token(token) do
+    return Ok(parse_number(token));
+  fi
+  let Option<int> found = lookup_ref(token, names, values);
+  match found over
+    on Some(value) -> { return Ok(value); }
+    on None -> { return Err("unknown reference"); }
+  end
+  return Err("unreachable");
+}
+
+// One binary application; the only operators in PoC scope.
+fnc apply_op(string op, int left, int right): Result<int, string> {
+  if op == "+" do
+    return Ok(left + right);
+  fi
+  if op == "*" do
+    return Ok(left * right);
+  fi
+  return Err("unsupported operator");
+}
+
+pub fnc eval_tokens(Array<string> tokens, Array<string> names, Array<int> values): Result<int, string> {
+  if tokens.size == 0 do
+    return Err("empty cell");
+  fi
+  let Result<int, string> first = primary_value(tokens, 0, names, values);
+  match first over
+    on Ok(initial) -> {
+      let mut int acc = initial;
+      let int pos = 1;
+      while pos < tokens.size do
+        if pos + 1 >= tokens.size do
+          return Err("dangling operator");
+        fi
+        let string op = tokens.get(pos);
+        let Result<int, string> rhs = primary_value(tokens, pos + 1, names, values);
+        match rhs over
+          on Ok(right) -> {
+            match apply_op(op, acc, right) over
+              on Ok(next) -> { acc = next; }
+              on Err(message) -> { return Err(message); }
+            end
+          }
+          on Err(message) -> { return Err(message); }
+        end
+        pos = pos + 2;
+      done
+      return Ok(acc);
+    }
+    on Err(message) -> { return Err(message); }
+  end
+}
+
+// ---------------------------------------------------------------------------
+// Preview sketch: asynchronous dispatch of dirty cells over a bounded queue.
+// Not compiled yet; the shape is what the subject needs — the kernel session
+// drains a bounded channel of work ids so a fast editor cannot outrun the
+// evaluator (backpressure by suspension, not by blocking a carrier thread).
+// ---------------------------------------------------------------------------
+
+suspends fnc dispatch_job(Channel<string> jobs): string {
+  return readch jobs;
+}
+
+suspends fnc drain(count: int, jobs: Channel<string>): Array<string> {
+  let mut Array<string> completed = new Array<string>();
+  let int done = 0;
+  while done < count do
+    let string job = await dispatch_job(jobs);
+    completed.add(job);
+    done = done + 1;
+  done
+  return completed;
+}

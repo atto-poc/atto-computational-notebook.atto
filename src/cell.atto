@@ -1,0 +1,145 @@
+// Atto PoC: computational notebook — cell model.
+//
+// Design fixture, verified-example dialect (define class/enum, Result/Option,
+// match, guards). Status: design fixture pending compiler support; the code
+// need not compile yet.
+//
+// A Cell is one notebook entry: display source, a tokenized kernel view, a
+// kind (code or markdown), a revision counter that bumps on every edit, and
+// a status. Staleness is a value, never an exception: an edited cell becomes
+// CellStatus.Stale, and the evaluation pipeline reuses a cached output only
+// while the cached revision equals the cell's current revision.
+//
+// Composes with dependency_graph.atto, evaluation.atto, kernel_session.atto,
+// notebook.atto and main.atto as one program. Project-root imports await
+// resolver conformance, so these files declare their types flat in a shared
+// namespace rather than via `import module`.
+
+define enum CellKind as
+  Code
+  Markdown
+end
+
+define enum CellStatus as
+  Clean
+  Stale
+  Evaluating
+  Failed
+end
+
+fnc is_code(kind: CellKind): bool {
+  return kind eq CellKind.Code;
+}
+
+define class Cell as
+  string id: ""
+  CellKind kind: CellKind.Code
+  string source: ""
+  mut Array<string> tokens = new Array<string>();
+  mut Array<string> depends_on = new Array<string>();
+  mut int revision = 0;
+  mut CellStatus status = CellStatus.Clean;
+
+  constructor(string cell_id, CellKind cell_kind) {
+    self.id = cell_id;
+    self.kind = cell_kind;
+    self.source = "";
+    self.revision = 0;
+    self.status = CellStatus.Clean;
+  }
+
+  pub fnc is_code_cell(): bool {
+    return self.kind eq CellKind.Code;
+  }
+
+  pub fnc is_stale(): bool {
+    return self.status eq CellStatus.Stale;
+  }
+
+  pub fnc add_dependency(string other_id): void {
+    self.depends_on.add(other_id);
+    return;
+  }
+
+  // The only mutation path: an edit bumps the revision and marks the cell
+  // stale. Downstream staleness is the graph's job (see CellGraph).
+  pub fnc edit(string new_source, Array<string> new_tokens): void {
+    self.source = new_source;
+    self.tokens = new_tokens;
+    self.revision = self.revision + 1;
+    self.status = CellStatus.Stale;
+    return;
+  }
+
+  pub fnc mark_clean(): void {
+    self.status = CellStatus.Clean;
+    return;
+  }
+
+  // Cancellation path: an in-flight evaluation was dropped; the cell falls
+  // back to Stale so the next run picks it up again.
+  pub fnc mark_stale(): void {
+    self.status = CellStatus.Stale;
+    return;
+  }
+
+  pub fnc mark_evaluating(): void {
+    self.status = CellStatus.Evaluating;
+    return;
+  }
+
+  pub fnc mark_failed(): void {
+    self.status = CellStatus.Failed;
+    return;
+  }
+
+  pub static fnc code(string cell_id, string cell_source, Array<string> cell_tokens): Cell {
+    let cell = new Cell(cell_id, CellKind.Code);
+    cell.source = cell_source;
+    cell.tokens = cell_tokens;
+    return cell;
+  }
+
+  pub static fnc markdown(string cell_id, string text): Cell {
+    let cell = new Cell(cell_id, CellKind.Markdown);
+    cell.source = text;
+    return cell;
+  }
+end
+
+// Memoized output of one evaluation. Valid only while cell_revision still
+// equals the cell's current revision; a mismatch is a cache miss and the
+// stale value is never published (formal obligation: no stale publication).
+define class CachedOutput as
+  int cell_revision: 0
+  int value: 0
+  string rendered: ""
+
+  constructor(int revision, int output, string display) {
+    self.cell_revision = revision;
+    self.value = output;
+    self.rendered = display;
+  }
+end
+
+// Counters and execution order for one full or incremental notebook run.
+define class EvaluationReport as
+  mut int evaluated = 0;
+  mut int reused = 0;
+  mut Array<string> order = new Array<string>();
+
+  pub fnc record_evaluation(string cell_id): void {
+    self.evaluated = self.evaluated + 1;
+    self.order.add(cell_id);
+    return;
+  }
+
+  pub fnc record_reuse(): void {
+    self.reused = self.reused + 1;
+    return;
+  }
+
+  pub fnc total_touches(): int {
+    return self.evaluated + self.reused;
+  }
+end
