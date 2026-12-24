@@ -41,11 +41,11 @@ define class Cell as
   mut CellStatus status = CellStatus.Clean;
 
   constructor(string cell_id, CellKind cell_kind) {
-    self.id = cell_id;
-    self.kind = cell_kind;
-    self.source = "";
-    self.revision = 0;
-    self.status = CellStatus.Clean;
+    set self.id <- cell_id;
+    set self.kind <- cell_kind;
+    set self.source <- "";
+    set self.revision <- 0;
+    set self.status <- CellStatus.Clean;
   }
 
   pub fnc is_code_cell(): bool {
@@ -64,45 +64,45 @@ define class Cell as
   // The only mutation path: an edit bumps the revision and marks the cell
   // stale. Downstream staleness is the graph's job (see CellGraph).
   pub fnc edit(string new_source, Array<string> new_tokens): void {
-    self.source = new_source;
-    self.tokens = new_tokens;
-    self.revision = self.revision + 1;
-    self.status = CellStatus.Stale;
+    set self.source <- new_source;
+    set self.tokens <- new_tokens;
+    set self.revision <- self.revision + 1;
+    set self.status <- CellStatus.Stale;
     return;
   }
 
   pub fnc mark_clean(): void {
-    self.status = CellStatus.Clean;
+    set self.status <- CellStatus.Clean;
     return;
   }
 
   // Cancellation path: an in-flight evaluation was dropped; the cell falls
   // back to Stale so the next run picks it up again.
   pub fnc mark_stale(): void {
-    self.status = CellStatus.Stale;
+    set self.status <- CellStatus.Stale;
     return;
   }
 
   pub fnc mark_evaluating(): void {
-    self.status = CellStatus.Evaluating;
+    set self.status <- CellStatus.Evaluating;
     return;
   }
 
   pub fnc mark_failed(): void {
-    self.status = CellStatus.Failed;
+    set self.status <- CellStatus.Failed;
     return;
   }
 
   pub static fnc code(string cell_id, string cell_source, Array<string> cell_tokens): Cell {
     let cell = new Cell(cell_id, CellKind.Code);
-    cell.source = cell_source;
-    cell.tokens = cell_tokens;
+    set cell.source <- cell_source;
+    set cell.tokens <- cell_tokens;
     return cell;
   }
 
   pub static fnc markdown(string cell_id, string text): Cell {
     let cell = new Cell(cell_id, CellKind.Markdown);
-    cell.source = text;
+    set cell.source <- text;
     return cell;
   }
 end
@@ -116,9 +116,9 @@ define class CachedOutput as
   string rendered: ""
 
   constructor(int revision, int output, string display) {
-    self.cell_revision = revision;
-    self.value = output;
-    self.rendered = display;
+    set self.cell_revision <- revision;
+    set self.value <- output;
+    set self.rendered <- display;
   }
 end
 
@@ -129,13 +129,13 @@ define class EvaluationReport as
   mut Array<string> order = new Array<string>();
 
   pub fnc record_evaluation(string cell_id): void {
-    self.evaluated = self.evaluated + 1;
+    set self.evaluated <- self.evaluated + 1;
     self.order.add(cell_id);
     return;
   }
 
   pub fnc record_reuse(): void {
-    self.reused = self.reused + 1;
+    set self.reused <- self.reused + 1;
     return;
   }
 

@@ -24,7 +24,7 @@ define class SessionLog as
   pub fnc append(string cell_id, CellKind kind, int revision, string source): void {
     let string kind_flag = "code";
     if kind eq CellKind.Markdown do
-      kind_flag = "md";
+      set kind_flag <- "md";
     fi
     self.records.add(cell_id);
     self.records.add(kind_flag);
@@ -67,7 +67,7 @@ define actor KernelSession as
 
   receive(ActorMail<(string, Channel<int>)> mail): void {
     let (cell_id, reply_to) = mail.value;
-    self.evaluations = self.evaluations + 1;
+    set self.evaluations <- self.evaluations + 1;
     reply_to.send(self.evaluations);
     return;
   }
@@ -75,7 +75,7 @@ define actor KernelSession as
   // Restore path: record which cells came back from a SessionLog so a later
   // audit can tie every evaluation to a restored revision.
   receive(ActorMail<Array<string>> mail): void {
-    self.restored = mail.value;
+    set self.restored <- mail.value;
     return;
   }
 end
