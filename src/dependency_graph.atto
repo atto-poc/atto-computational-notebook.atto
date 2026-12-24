@@ -1,0 +1,182 @@
+// Atto PoC: computational notebook — cell dependency graph.
+//
+// Design fixture, verified-example dialect. Status: pending compiler support.
+//
+// The graph records "child depends on parent" edges between cells. It
+// answers the three questions the reactive evaluator needs:
+//
+//   1. topological_order()  — a safe evaluation order (Kahn's algorithm).
+//   2. has_cycle()          — an edit may introduce a cycle; the notebook
+//                             rejects the graph instead of looping forever.
+//   3. affected_by(id)      — the transitive downstream closure of an edited
+//                             cell, in topological order: exactly the cells
+//                             that must be recomputed after the edit.
+//
+// Edges live in parallel arrays so the structure stays host-free and
+// trivially serializable for the session log.
+
+define class CellGraph as
+  mut Array<string> cell_ids = new Array<string>();
+  mut Array<string> dep_child = new Array<string>();
+  mut Array<string> dep_parent = new Array<string>();
+
+  fnc index_of(string cell_id): int {
+    let int i = 0;
+    while i < self.cell_ids.size do
+      if self.cell_ids.get(i) == cell_id do
+        return i;
+      fi
+      set i <- i + 1;
+    done
+    return -1;
+  }
+
+  pub fnc add_cell(string cell_id): bool {
+    if self.index_of(cell_id) != -1 do
+      return false;
+    fi
+    self.cell_ids.add(cell_id);
+    return true;
+  }
+
+  pub fnc add_edge(string child_id, string parent_id): Result<bool, string> {
+    if self.index_of(child_id) == -1 do
+      return Err("unknown child cell");
+    fi
+    if self.index_of(parent_id) == -1 do
+      return Err("unknown parent cell");
+    fi
+    let int i = 0;
+    while i < self.dep_child.size do
+      if self.dep_child.get(i) == child_id && self.dep_parent.get(i) == parent_id do
+        return Ok(false); // duplicate edge; the graph is a set of edges
+      fi
+      set i <- i + 1;
+    done
+    self.dep_child.add(child_id);
+    self.dep_parent.add(parent_id);
+    return Ok(true);
+  }
+
+  pub fnc direct_dependents(string cell_id): Array<string> {
+    let mut Array<string> found = new Array<string>();
+    let int i = 0;
+    while i < self.dep_child.size do
+      if self.dep_parent.get(i) == cell_id do
+        found.add(self.dep_child.get(i));
+      fi
+      set i <- i + 1;
+    done
+    return found;
+  }
+
+  // True when every parent of cell_ids[index] is already in `placed`.
+  fnc parents_placed(string child_id, Array<bool> placed): bool {
+    let int i = 0;
+    while i < self.dep_child.size do
+      if self.dep_child.get(i) == child_id do
+        let int p = self.index_of(self.dep_parent.get(i));
+        if !placed.get(p) do
+          return false;
+        fi
+      fi
+      set i <- i + 1;
+    done
+    return true;
+  }
+
+  // Kahn's algorithm over the whole graph: repeatedly place every cell whose
+  // parents are all placed. Err when a cycle exists: the notebook refuses to
+  // evaluate a cyclic DAG rather than spin forever.
+  pub fnc topological_order(): Result<Array<string>, string> {
+    let int n = self.cell_ids.size;
+    let mut Array<string> order = new Array<string>();
+    let mut Array<bool> placed = new Array<bool>();
+    let int i = 0;
+    while i < n do
+      placed.add(false);
+      set i <- i + 1;
+    done
+
+    let int done_count = 0;
+    while done_count < n do
+      let bool progressed = false;
+      let int j = 0;
+      while j < n do
+        if !placed.get(j) && self.parents_placed(self.cell_ids.get(j), placed) do
+          placed.set(j, true);
+          order.add(self.cell_ids.get(j));
+          set progressed <- true;
+        fi
+        set j <- j + 1;
+      done
+      if !progressed do
+        return Err("cycle in cell graph");
+      fi
+      done_count = order.size;
+    done
+    return Ok(order);
+  }
+
+  pub fnc has_cycle(): bool {
+    return match self.topological_order() over
+      on Ok(_) -> { return false; }
+      on Err(_) -> { return true; }
+    end
+  }
+
+  // Transitive downstream closure of `edited_id`, excluding the edited cell
+  // itself, in topological order. This is the recompute set after an edit.
+  pub fnc affected_by(string edited_id): Array<string> {
+    let mut Array<string> marked = new Array<string>();
+    // Worklist as a growable queue drained by a head index.
+    let mut Array<string> worklist = self.direct_dependents(edited_id);
+    let int head = 0;
+    while head < worklist.size do
+      let string next = worklist.get(head);
+      set head <- head + 1;
+      let bool already = false;
+      let int i = 0;
+      while i < marked.size do
+        if marked.get(i) == next do
+          set already <- true;
+        fi
+        set i <- i + 1;
+      done
+      if !already do
+        marked.add(next);
+        let mut Array<string> more = self.direct_dependents(next);
+        let int k = 0;
+        while k < more.size do
+          worklist.add(more.get(k));
+          set k <- k + 1;
+        done
+      fi
+    done
+
+    // Project the closure into topological order.
+    let mut Array<string> ordered = new Array<string>();
+    let Result<Array<string>, string> plan = self.topological_order();
+    do match<void> plan over
+      on Ok(order) -> {
+        let int j = 0;
+        while j < order.size do
+          let int m = 0;
+          while m < marked.size do
+            if order.get(j) == marked.get(m) do
+              ordered.add(order.get(j));
+            fi
+            set m <- m + 1;
+          done
+          set j <- j + 1;
+        done
+        return ordered;
+      }
+      on Err(_) -> { return ordered; }
+    end
+  }
+
+  pub fnc edge_count(): int {
+    return self.dep_child.size;
+  }
+end
