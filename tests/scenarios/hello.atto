@@ -7,7 +7,7 @@ define class Notebook as
   mut Array<int> runs = [];
 
   pub fnc define_cell(int id, int value): void {
-    if id >= self.values.size then
+    if id >= self.values.size do
       self.values.push(value);
       self.runs.push(0);
     else
@@ -18,16 +18,16 @@ define class Notebook as
 
   pub fnc rerun_from(int id): void {
     let int i = id;
-    while i < self.values.size {
+    while i < self.values.size do
       self.runs.set(i, self.runs.get(i) + 1);
       i = i + 1;
-    }
+    done
     return;
   }
 end
 
 fnc check(bool ok, string scenario): void {
-  if !ok then trap! scenario; fi
+  if !ok do throw! new Error(scenario); fi
 }
 
 fnc exercise(): void {
