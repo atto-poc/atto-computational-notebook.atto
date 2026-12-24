@@ -42,14 +42,14 @@ define class Notebook as
     let int i = 0;
     while i < self.values.size do
       visited.push(0);
-      i = i + 1;
+      set i <- i + 1;
     done
     queue.push(id);
     visited.set(id, 1);
     let int head = 0;
     while head < queue.size do
       val int current = queue.get(head);
-      head = head + 1;
+      set head <- head + 1;
       if self.deps.get(current) >= 0 do
         self.values.set(current, self.values.get(self.deps.get(current)));
       fi
@@ -60,7 +60,7 @@ define class Notebook as
           visited.set(j, 1);
           queue.push(j);
         fi
-        j = j + 1;
+        set j <- j + 1;
       done
     done
     return;
