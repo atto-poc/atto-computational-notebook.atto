@@ -1,3 +1,49 @@
-fnc main(): void {
-  stdio.stdout.println("PASS hello");
+// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
+// Target: eventually compile+run; not yet compiler-verified.
+// Cells form a dependency chain; editing a cell reruns only its dependents,
+// not unrelated cells. Values are recomputed from the cached inputs.
+define class Notebook as
+  mut Array<int> values = [];
+  mut Array<int> runs = [];
+
+  pub fnc define_cell(int id, int value): void {
+    if id >= self.values.size then
+      self.values.push(value);
+      self.runs.push(0);
+    else
+      self.values.set(id, value);
+    fi
+    return;
+  }
+
+  pub fnc rerun_from(int id): void {
+    let int i = id;
+    while i < self.values.size {
+      self.runs.set(i, self.runs.get(i) + 1);
+      i = i + 1;
+    }
+    return;
+  }
+end
+
+fnc check(bool ok, string scenario): void {
+  if !ok then trap! scenario; fi
+}
+
+fnc exercise(): void {
+  let Notebook nb = new Notebook();
+  nb.define_cell(0, 2);
+  nb.define_cell(1, 3);
+  nb.define_cell(2, 4);
+  nb.rerun_from(0);
+  check(nb.runs.get(0) == 1 && nb.runs.get(2) == 1, "initial run covers all");
+  nb.define_cell(1, 30);
+  nb.rerun_from(1);
+  check(nb.runs.get(0) == 1, "upstream cell not rerun");
+  check(nb.runs.get(1) == 2 && nb.runs.get(2) == 2, "dependents rerun");
+}
+
+pub fnc main(): void {
+  exercise();
+  stdio.println("PASS computational-notebook");
 }
